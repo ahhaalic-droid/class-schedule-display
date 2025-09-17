@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام عرض الجداول (إصدار الاستقرار النهائي)</title>
+    <style>
+        /* نفس التصميم الرائع الذي اعتمدناه */
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap' );
+        :root {
+            --background-color: #1a1a1a; --text-color: #f0f0f0; --header-color: #00aaff;
+            --highlight-color: #ffc107; --now-bg-color: rgba(40, 167, 69, 0.3);
+            --now-text-color: #39ff14; --cancelled-bg-color: rgba(220, 53, 69, 0.4);
+            --cancelled-text-color: #ff4d4d;
+        }
+        body { font-family: 'Tajawal', sans-serif; background-color: var(--background-color); color: var(--text-color); margin: 0; padding: 20px 40px; overflow: hidden; }
+        h1 { text-align: center; font-size: 3.5em; margin-bottom: 20px; color: var(--highlight-color); text-shadow: 0 0 8px rgba(255, 193, 7, 0.7); font-weight: 800; }
+        #schedule-board { width: 100%; border-collapse: collapse; font-size: 2em; }
+        #schedule-board th, #schedule-board td { padding: 20px; text-align: center; border-bottom: 3px solid #333; transition: all 0.5s ease; }
+        #schedule-board th { color: var(--header-color); font-weight: 700; }
+        .status-now { background-color: var(--now-bg-color); transform: scale(1.02); box-shadow: 0 0 20px var(--now-bg-color); }
+        .status-now .status-cell { color: var(--now-text-color); font-weight: bold; text-shadow: 0 0 10px var(--now-text-color); }
+        .status-next .status-cell { color: var(--highlight-color); }
+        .status-cancelled { background-color: var(--cancelled-bg-color); text-decoration: line-through; color: #aaa; }
+        .status-cancelled .status-cell { color: var(--cancelled-text-color); font-weight: bold; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <h1 id="current-time"></h1>
+    <table id="schedule-board">
+        <thead>
+            <tr>
+                <th>الوقت</th>
+                <th>القاعة</th>
+                <th>المادة</th>
+                <th>الأستاذة</th>
+                <th>الحالة</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <script>
+        const sheetURL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSHGXnYXvyp7V5XNNi1-rD2VzHhvL82ahu9tMSCWkN9dYSzGxOs-9vhB1XDq31JcaeV00VpnEkYeyHA/pub?gid=0&single=true&output=csv';
+
+        // دالة التنظيف القوية لضمان صيغة HH:MM
+        function forceToHHMM(timeString) {
+            if (!timeString || typeof timeString !== 'string' || timeString.trim() === '') return null;
+            const parts = timeString.match(/(\d+):(\d+)/);
+            if (!parts) return null;
+            const hours = String(parts[1]).padStart(2, '0');
+            const minutes = String(parts[2]).padStart(2, '0');
+            return `${hours}:${minutes}`;
+        }
+
+        // دالة عرض الوقت بنظام 12 ساعة
+        function formatTime12hr(time24) {
+            if (!time24) return '--:--';
+            const [hours, minutes] = time24.split(':');
+            const h = parseInt(hours, 10);
+            const suffix = h >= 12 ? 'م' : 'ص';
+            const h12 = ((h + 11) % 12 + 1);
+            return `${h12.toString().padStart(2, '0')}:${minutes} ${suffix}`;
+        }
+
+        // دالة تحديث الساعة
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('current-time').innerText = now.toLocaleTimeString('ar-EG', { weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: true });
+        }
+
+        // دالة للحصول على تاريخ اليوم بتنسيق YYYY-MM-DD
+        function getTodayDateString() {
+            const today = new Date();
+            const yyyy = today.getFullYear();
+            const mm = String(today.getMonth() + 1).padStart(2, '0');
+            const dd = String(today.getDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        async function updateBoard() {
+            try {
+                // --- الحل النهائي لمشكلة التخزين المؤقت ---
+                // نضيف بصمة زمنية فريدة للرابط في كل طلب
+                const uniqueURL = `${sheetURL}&_=${new Date().getTime()}`;
+                const response = await fetch(uniqueURL);
+                // -----------------------------------------
+
+                const csvText = await response.text();
+                const rows = csvText.split('\n').slice(1);
+                
+                const todayDate = getTodayDateString();
+                
+                const now = new Date();
+                const currentTime24 = forceToHHMM(`${now.getHours()}:${now.getMinutes()}`);
+
+                let allSessions = rows.map(row => {
+                    const columns = row.trim().split(',');
+                    return {
+                        room_name: columns[1], subject: columns[2], teacher: columns[3],
+                        date: columns[4] ? columns[4].trim() : null,
+                        startTime: forceToHHMM(columns[5]),
+                        endTime: forceToHHMM(columns[6]),
+                    };
+                }).filter(s => s.room_name);
+
+                let todaysSessions = allSessions.filter(session => {
+                    if (session.date !== todayDate) return false;
+                    if (!session.startTime) return true; 
+                    if (session.endTime) return session.endTime > currentTime24;
+                    return true;
+                });
+
+                todaysSessions.sort((a, b) => {
+                    if (!a.startTime) return -1;
+                    if (!b.startTime) return 1;
+                    return a.startTime.localeCompare(b.startTime);
+                });
+
+                const tableBody = document.querySelector('#schedule-board tbody');
+                tableBody.innerHTML = '';
+
+                todaysSessions.forEach(session => {
+                    let status = '';
+                    let statusClass = '';
+
+                    if (!session.startTime) {
+                        status = 'تم الإلغاء';
+                        statusClass = 'status-cancelled';
+                    } else {
+                        const hasStarted = currentTime24 >= session.startTime;
+                        const hasEnded = session.endTime ? currentTime24 >= session.endTime : false;
+                        
+                        if (hasStarted && !hasEnded) {
+                            status = 'الآن';
+                            statusClass = 'status-now';
+                        } else {
+                            status = 'قادم';
+                            statusClass = 'status-next';
+                        }
+                    }
+
+                    const newRow = document.createElement('tr');
+                    newRow.className = statusClass;
+                    newRow.innerHTML = `
+                        <td>${formatTime12hr(session.startTime)}</td>
+                        <td>${session.room_name}</td>
+                        <td>${session.subject}</td>
+                        <td>أ. ${session.teacher}</td>
+                        <td class="status-cell">${status}</td>
+                    `;
+                    tableBody.appendChild(newRow);
+                });
+
+            } catch (error) {
+                console.error('حدث خطأ:', error);
+            }
+        }
+
+        // --- التشغيل ---
+        setInterval(updateClock, 1000);
+        // زيادة مدة التحديث قليلاً لتقليل الضغط على خوادم جوجل
+        setInterval(updateBoard, 30000); // تحديث كل 30 ثانية
+        updateClock();
+        updateBoard();
+    </script>
+</body>
+</html>

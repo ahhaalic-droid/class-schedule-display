@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>نظام عرض الجداول (مع إضافة الشعبة)</title>
+    <title>نظام عرض الجداول (الإصدار النهائي)</title>
     <style>
         /* نفس التصميم الرائع الذي اعتمدناه */
         @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap' );
@@ -30,7 +30,7 @@
     <table id="schedule-board">
         <thead>
             <tr>
-                <th>الوقت</th>
+                <th>وقت البدء</th>
                 <th>القاعة</th>
                 <th>الشعبة</th>
                 <th>المادة</th>
@@ -42,9 +42,10 @@
     </table>
 
     <script>
+        // --- الرابط الخاص بك تم وضعه هنا مباشرة ---
         const sheetURL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSHGXnYXvyp7V5XNNi1-rD2VzHhvL82ahu9tMSCWkN9dYSzGxOs-9vhB1XDq31JcaeV00VpnEkYeyHA/pub?gid=0&single=true&output=csv';
 
-        function forceToHHMM(timeString) {
+        function forceToHHMM(timeString ) {
             if (!timeString || typeof timeString !== 'string' || timeString.trim() === '') return null;
             const parts = timeString.match(/(\d+):(\d+)/);
             if (!parts) return null;
@@ -79,6 +80,9 @@
             try {
                 const uniqueURL = `${sheetURL}&_=${new Date().getTime()}`;
                 const response = await fetch(uniqueURL);
+                if (!response.ok) {
+                    throw new Error(`فشل تحميل الشيت: ${response.statusText}`);
+                }
                 const csvText = await response.text();
                 const rows = csvText.split('\n').slice(1);
                 
@@ -88,22 +92,22 @@
 
                 let allSessions = rows.map(row => {
                     const columns = row.trim().split(',');
-                    // تعديل 2: قراءة البيانات من الأعمدة الجديدة
+                    // --- التصحيح النهائي لترتيب الأعمدة ---
                     return {
-                        room_name: columns[1],
-                        section: columns[2], // <-- إضافة الشعبة هنا
-                        subject: columns[3],
-                        teacher: columns[4],
-                        date: columns[5] ? columns[5].trim() : null,
-                        startTime: forceToHHMM(columns[6]),
-                        endTime: forceToHHMM(columns[7]),
+                        room_name: columns[0],
+                        section: columns[1],
+                        subject: columns[2],
+                        teacher: columns[3],
+                        date: columns[4] ? columns[4].trim() : null,
+                        startTime: forceToHHMM(columns[5]),
+                        endTime: forceToHHMM(columns[6]),
                     };
-                }).filter(s => s.room_name);
+                }).filter(s => s.room_name && s.room_name.trim() !== '');
 
                 let todaysSessions = allSessions.filter(session => {
                     if (session.date !== todayDate) return false;
                     if (!session.startTime) return true; 
-                    if (session.endTime) return session.endTime > currentTime24;
+                    if (session.endTime && session.endTime.trim() !== '') return session.endTime > currentTime24;
                     return true;
                 });
 
@@ -116,42 +120,48 @@
                 const tableBody = document.querySelector('#schedule-board tbody');
                 tableBody.innerHTML = '';
 
-                todaysSessions.forEach(session => {
-                    let status = '';
-                    let statusClass = '';
+                if (todaysSessions.length === 0) {
+                    // يمكنك إضافة رسالة هنا إذا كان الجدول فارغاً
+                    // tableBody.innerHTML = '<tr><td colspan="6">لا توجد محاضرات مجدولة لهذا اليوم.</td></tr>';
+                } else {
+                    todaysSessions.forEach(session => {
+                        let status = '';
+                        let statusClass = '';
 
-                    if (!session.startTime) {
-                        status = 'تم الإلغاء';
-                        statusClass = 'status-cancelled';
-                    } else {
-                        const hasStarted = currentTime24 >= session.startTime;
-                        const hasEnded = session.endTime ? currentTime24 >= session.endTime : false;
-                        
-                        if (hasStarted && !hasEnded) {
-                            status = 'الآن';
-                            statusClass = 'status-now';
+                        if (!session.startTime) {
+                            status = 'تم الإلغاء';
+                            statusClass = 'status-cancelled';
                         } else {
-                            status = 'قادم';
-                            statusClass = 'status-next';
+                            const hasStarted = currentTime24 >= session.startTime;
+                            const hasEnded = session.endTime && session.endTime.trim() !== '' ? currentTime24 >= session.endTime : false;
+                            
+                            if (hasStarted && !hasEnded) {
+                                status = 'الآن';
+                                statusClass = 'status-now';
+                            } else {
+                                status = 'قادم';
+                                statusClass = 'status-next';
+                            }
                         }
-                    }
 
-                    const newRow = document.createElement('tr');
-                    newRow.className = statusClass;
-                    // تعديل 3: إضافة خلية الشعبة في الجدول
-                    newRow.innerHTML = `
-                        <td>${formatTime12hr(session.startTime)}</td>
-                        <td>${session.room_name}</td>
-                        <td>${session.section || ''}</td> {/* <-- إضافة الشعبة هنا */}
-                        <td>${session.subject}</td>
-                        <td>أ. ${session.teacher}</td>
-                        <td class="status-cell">${status}</td>
-                    `;
-                    tableBody.appendChild(newRow);
-                });
+                        const newRow = document.createElement('tr');
+                        newRow.className = statusClass;
+                        newRow.innerHTML = `
+                            <td>${formatTime12hr(session.startTime)}</td>
+                            <td>${session.room_name}</td>
+                            <td>${session.section || ''}</td>
+                            <td>${session.subject}</td>
+                            <td>${session.teacher ? 'أ. ' + session.teacher : ''}</td>
+                            <td class="status-cell">${status}</td>
+                        `;
+                        tableBody.appendChild(newRow);
+                    });
+                }
 
             } catch (error) {
-                console.error('حدث خطأ:', error);
+                console.error('حدث خطأ فادح:', error);
+                // يمكنك عرض رسالة خطأ على الشاشة للمستخدم
+                // document.querySelector('#schedule-board tbody').innerHTML = '<tr><td colspan="6">خطأ في تحميل البيانات. يرجى التحقق من الرابط أو الاتصال.</td></tr>';
             }
         }
 

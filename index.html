@@ -32,7 +32,7 @@
             <tr>
                 <th>الوقت</th>
                 <th>القاعة</th>
-                <th>الشعبة</th> {/* تعديل 1: إضافة عنوان عمود الشعبة */}
+                <th>الشعبة</th>
                 <th>المادة</th>
                 <th>الأستاذة</th>
                 <th>الحالة</th>
@@ -42,7 +42,7 @@
     </table>
 
     <script>
-        const sheetURL = 'هنا تضع الرابط الذي نسخته من خطوة النشر على الويب';
+        const sheetURL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSHGXnYXvyp7V5XNNi1-rD2VzHhvL82ahu9tMSCWkN9dYSzGxOs-9vhB1XDq31JcaeV00VpnEkYeyHA/pub?gid=0&single=true&output=csv';
 
         function forceToHHMM(timeString) {
             if (!timeString || typeof timeString !== 'string' || timeString.trim() === '') return null;
